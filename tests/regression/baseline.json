@@ -3,16 +3,16 @@
     "programme_default": {
       "metrics": {
         "compressor_gr_mean_db": 1.505,
-        "crest_factor_db": 14.385,
-        "integrated_lufs": -13.092,
-        "limiter_gr_p995_db": 4.298,
-        "limiter_gr_peak_db": 5.82,
-        "loudness_range_lu": 15.943,
-        "sample_peak_dbfs": -1.106,
-        "transient_change_db": -0.824,
-        "true_peak_dbtp": -1.096
+        "crest_factor_db": 14.298,
+        "integrated_lufs": -13.0,
+        "limiter_gr_p995_db": 4.238,
+        "limiter_gr_peak_db": 5.856,
+        "loudness_range_lu": 15.94,
+        "sample_peak_dbfs": -1.1,
+        "transient_change_db": -0.838,
+        "true_peak_dbtp": -1.099
       },
-      "sha256_q20": "bd6cfa9886b5e6c848a7dc981f0e7a90eb77905e310c30c83651ae4a2cdb82a8",
+      "sha256_q20": "48b9cd8def7bc848e6878335b114ddce8ef966b90c8e1a12a3bc30d59ac22a1d",
       "stages": {
         "character": "bypassed",
         "compressor": "applied",
@@ -32,16 +32,16 @@
     "programme_loud": {
       "metrics": {
         "compressor_gr_mean_db": 1.891,
-        "crest_factor_db": 12.798,
-        "integrated_lufs": -11.551,
-        "limiter_gr_p995_db": 6.676,
-        "limiter_gr_peak_db": 9.325,
+        "crest_factor_db": 12.794,
+        "integrated_lufs": -11.541,
+        "limiter_gr_p995_db": 6.534,
+        "limiter_gr_peak_db": 9.327,
         "loudness_range_lu": 9.832,
-        "sample_peak_dbfs": -1.106,
-        "transient_change_db": -1.189,
-        "true_peak_dbtp": -1.099
+        "sample_peak_dbfs": -1.1,
+        "transient_change_db": -1.183,
+        "true_peak_dbtp": -1.1
       },
-      "sha256_q20": "cfbca5cfc604bcc22eff5a0b62021f44702496e06759a8f4d4933ebb3e02525e",
+      "sha256_q20": "a9f7a5e4143889e5d783ed9e0f6b613e8369f19c61fcdc2c50ceeeebe13e1242",
       "stages": {
         "character": "bypassed",
         "compressor": "applied",

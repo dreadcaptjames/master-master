@@ -11,6 +11,7 @@ from __future__ import annotations
 import shutil
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Optional
 
@@ -19,7 +20,7 @@ from .analysis import AnalysisResult, analyze
 from .audio_io import AudioData, load_audio
 from .engine import MasteringSettings, MasterResult, ReferenceTrack, StageCache
 from .export import ExportOutcome, ExportRequest, export_master
-from .jobs import Progress, null_progress
+from .jobs import Progress, ProgressAggregator, null_progress, parallel_workers
 
 ORIGINAL = "Original"
 
@@ -102,13 +103,32 @@ class MasteringSession:
         new_results: dict[str, MasterResult] = {}
         if user.generate_candidates:
             defs = candidates.CANDIDATES
-            for i, d in enumerate(defs):
+            workers = parallel_workers(audio.shape[0], len(defs))
+            agg = ProgressAggregator(progress, len(defs))
+
+            def render(i: int, d) -> MasterResult:
                 label = candidates.candidate_label(d)
-                sub = progress.sub(i / len(defs), (i + 1) / len(defs))
+                sub = agg.child(i)
                 sub.update(0.0, f"Rendering candidate {label}")
                 cand_settings = d.derive(user)
-                new_results[label] = adaptive.master_adaptive(audio, sr, cand_settings, self.analysis, self.reference,
-                                                               label, cand_settings, sub, self.cache, self.passages)
+                return adaptive.master_adaptive(audio, sr, cand_settings, self.analysis, self.reference,
+                                                label, cand_settings, sub, self.cache, self.passages)
+
+            if workers > 1:
+                # Each candidate is rendered independently; NumPy/SciPy release the GIL
+                # for the heavy work, so threads give real parallelism here.
+                with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="candidate") as pool:
+                    futures = [pool.submit(render, i, d) for i, d in enumerate(defs)]
+                    try:
+                        rendered = [f.result() for f in futures]
+                    except BaseException:
+                        if progress.cancel is not None:
+                            progress.cancel.cancel()
+                        raise
+            else:
+                rendered = [render(i, d) for i, d in enumerate(defs)]
+            for r in rendered:
+                new_results[r.label] = r
         else:
             label = "Master"
             new_results[label] = adaptive.master_adaptive(audio, sr, user, self.analysis, self.reference, label, user,
@@ -132,6 +152,10 @@ class MasteringSession:
                                                         "revisions": len(v.revisions)} for k, v in new_results.items()},
             "recommended": recommendation.get("recommended"),
         })
+        try:
+            self.write_reports()
+        except OSError:
+            pass  # reports are diagnostic; never fail a successful render because of them
         progress.update(1.0, "Mastering complete")
         return new_results
 

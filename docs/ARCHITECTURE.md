@@ -49,5 +49,10 @@ tests/  pytest suite (+ regression baseline)
 7. `export.export_master` stages, verifies (`quality_control`) and publishes atomically, with backup
    and rollback.
 
+The three candidates are rendered concurrently in threads when memory allows
+(`jobs.parallel_workers` estimates about 130 bytes per sample frame per render and uses at most 60 % of
+available RAM); NumPy/SciPy release the GIL during the heavy work. With little memory they render one
+after another.
+
 The GUI never runs DSP on the UI thread: `gui.workers.JobRunner` executes jobs on a `QThread` with
 throttled progress signals and a `CancelToken`. Playback runs on miniaudio's native audio thread.

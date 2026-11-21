@@ -376,8 +376,6 @@ class MasteringPage(QWidget):
         if self.ctx.session.source is None or self.ctx.runner.busy:
             return False
         settings = self.current_settings()
-        if self.ctx.session.reference is None:
-            settings.reference_influence = settings.reference_influence  # unused without a reference
         self.ctx.prefs.mastering = settings.to_dict()
         self.ctx.save_prefs()
         mode = "three candidates" if settings.generate_candidates else "a single master"

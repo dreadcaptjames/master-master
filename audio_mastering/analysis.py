@@ -368,8 +368,13 @@ def intermittent_excess(x: np.ndarray, sr: int) -> list[dict]:
 # --------------------------------------------------------------------------- main entry
 
 
-def analyze(x: np.ndarray, sr: int, progress: Optional[Progress] = None, hop_s: float = 0.1) -> AnalysisResult:
-    """Analyse a complete stereo recording (frames, 2)."""
+def analyze(x: np.ndarray, sr: int, progress: Optional[Progress] = None, hop_s: float = 0.1,
+            detect_intermittent: bool = True) -> AnalysisResult:
+    """Analyse a complete stereo recording (frames, 2).
+
+    ``detect_intermittent=False`` skips the intermittent-excess scan, which is
+    only needed to plan dynamic EQ on the original mix.
+    """
     progress = progress or null_progress()
     x = np.asarray(x)
     n = x.shape[0]
@@ -442,7 +447,7 @@ def analyze(x: np.ndarray, sr: int, progress: Optional[Progress] = None, hop_s: 
     # Spectral centroid over time (1 s frames)
     centroid_series = _centroid_series(xd, sr, hop_s)
     progress.update(0.65, "Detecting intermittent spectral excess")
-    inter = intermittent_excess(xd, sr)
+    inter = intermittent_excess(xd, sr) if detect_intermittent else []
     progress.update(0.78, "Detecting transients")
 
     strength, frame_s = transient_envelope(xd, sr)

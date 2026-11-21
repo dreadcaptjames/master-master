@@ -100,6 +100,14 @@ stereo compatibility. The first unresolved problem changes one parameter (e.g. c
 accepted only when the score improves by ≥ 0.5 and all hard requirements pass. At most three attempts are
 made; each is recorded with before/after measurements and the reason it was accepted or rejected.
 
+## Export rendering
+
+WAV 16/24-bit are quantised by the application with TPDF dither (±1 LSB) and written as integers; 32-bit
+float is written unchanged. The source sample rate is kept unless a conversion is chosen; converted audio
+(polyphase resampling) receives a true-peak safety pass that only reduces peaks above the ceiling, and the
+report states this. MP3 (≤ 48 kHz by format) and M4A are encoded by FFmpeg from a 32-bit float
+intermediate of the approved master, never from another lossy file.
+
 ## Export verification
 
 Each exported file is re-opened (MP3/M4A decoded with FFmpeg) and checked for: decode success, channel

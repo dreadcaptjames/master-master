@@ -206,25 +206,45 @@ class StageCache:
     """Caches the output of the deterministic pre-dynamics chain.
 
     Candidates and revisions that share the same cleanup/EQ decisions reuse
-    the result instead of recomputing it.
+    the result instead of recomputing it. Thread-safe (candidates may render
+    in parallel).
     """
 
     def __init__(self, max_items: int = 2):
+        import threading
+
         self.max_items = max_items
         self._items: dict[str, np.ndarray] = {}
+        self._models: dict[str, object] = {}
+        self._lock = threading.Lock()
 
     def get(self, key: str) -> Optional[np.ndarray]:
-        return self._items.get(key)
+        with self._lock:
+            return self._items.get(key)
 
     def put(self, key: str, value: np.ndarray) -> None:
-        if key in self._items:
-            return
-        while len(self._items) >= self.max_items:
-            self._items.pop(next(iter(self._items)))
-        self._items[key] = value
+        with self._lock:
+            if key in self._items:
+                return
+            while len(self._items) >= self.max_items:
+                old = next(iter(self._items))
+                self._items.pop(old)
+                self._models.pop(old, None)
+            self._items[key] = value
+
+    def get_model(self, key: str):
+        with self._lock:
+            return self._models.get(key)
+
+    def put_model(self, key: str, model) -> None:
+        with self._lock:
+            if key in self._items:
+                self._models[key] = model
 
     def clear(self) -> None:
-        self._items.clear()
+        with self._lock:
+            self._items.clear()
+            self._models.clear()
 
 
 def _key(*parts) -> str:
@@ -372,6 +392,13 @@ def master(source: np.ndarray, sr: int, settings: MasteringSettings, source_anal
         x = cached.copy()
     elif cache is not None:
         cache.put(pre_key, x.copy())
+    # Limiter-load estimate used to plan compression; depends only on the pre-dynamics signal.
+    load_model = cache.get_model(pre_key) if cache is not None else None
+    if load_model is None:
+        load_model = limiting.LimiterModel(x, sr, limiting.LimiterSettings(ceiling_dbtp=settings.true_peak_ceiling))
+        load_model.x = None  # keep only detection data
+        if cache is not None:
+            cache.put_model(pre_key, load_model)
     progress.update(0.2, "Frequency-dependent control")
 
     # ------------------------------------------------------------------ dynamic EQ
@@ -421,7 +448,7 @@ def master(source: np.ndarray, sr: int, settings: MasteringSettings, source_anal
 
     # ------------------------------------------------------------------ compression
     t0 = time.time()
-    comp_cfg, comp_meas, comp_reasons, comp_why = plan_compression(x, sr, a, settings)
+    comp_cfg, comp_meas, comp_reasons, comp_why = plan_compression(x, sr, a, settings, load_model)
     comp_gr = np.zeros(max(1, int(x.shape[0] / sr * 100)))
     if comp_cfg is not None:
         x, comp_gr = compression.compress(x, sr, comp_cfg)
@@ -497,7 +524,7 @@ def master(source: np.ndarray, sr: int, settings: MasteringSettings, source_anal
 
     # ------------------------------------------------------------------ verification
     t0 = time.time()
-    after = analyze(out, sr, progress.sub(0.78, 0.93))
+    after = analyze(out, sr, progress.sub(0.78, 0.93), detect_intermittent=False)
     comps, psummary = dynamics.compare_passages(passages, a, after, source, out, sr, comp_gr, lim.gr_db, 0.01)
     src_prof = {"regions": a.region_levels_db, "third": a.third_octave_db}
     tonal_diff = {name: round(after.region_levels_db[name] - src_prof["regions"][name], 3) for name, _, _ in REGIONS}
@@ -532,7 +559,8 @@ def master(source: np.ndarray, sr: int, settings: MasteringSettings, source_anal
 # --------------------------------------------------------------------------- planning helpers
 
 
-def plan_compression(x: np.ndarray, sr: int, a: AnalysisResult, s: MasteringSettings):
+def plan_compression(x: np.ndarray, sr: int, a: AnalysisResult, s: MasteringSettings,
+                     load_model: Optional[limiting.LimiterModel] = None):
     """Decide whether broadband compression is justified and with what settings."""
     strength = s.compression_strength / 100.0
     meas = {"crest_factor_db": a.crest_factor_db, "peak_to_loudness_ratio": a.peak_to_loudness_ratio,
@@ -543,9 +571,11 @@ def plan_compression(x: np.ndarray, sr: int, a: AnalysisResult, s: MasteringSett
     if a.crest_factor_db < THRESHOLDS["highly_compressed_crest_db"]:
         return None, meas, [f"Crest factor {a.crest_factor_db:.1f} dB"], "Material is already dense; compression would reduce dynamics further."
     # Estimate how hard the limiter would work without compression.
-    model = limiting.LimiterModel(x, sr, limiting.LimiterSettings(ceiling_dbtp=s.true_peak_ceiling))
+    model = load_model or limiting.LimiterModel(x, sr, limiting.LimiterSettings(ceiling_dbtp=s.true_peak_ceiling))
     in_lufs = loudness.integrated_from_power(model.kpower, sr)
-    est_gr = model.coarse_statistics(s.target_lufs - in_lufs)[1]
+    # The model's ceiling may differ from this candidate's; shift the gain accordingly.
+    ceiling_shift = model.settings.ceiling_dbtp - s.true_peak_ceiling
+    est_gr = model.coarse_statistics(s.target_lufs - in_lufs + ceiling_shift)[1]
     meas["estimated_limiter_load_db"] = est_gr
     reasons = []
     if est_gr > 0.6 * max(s.max_limiter_gr, 0.5):

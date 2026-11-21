@@ -83,10 +83,10 @@ class LimiterModel:
         self.n = self.x.shape[0]
         self.look = max(1, int(round(settings.lookahead_ms / 1000.0 * sr)))
         env = true_peak_envelope(self.x)
-        env_db = db(env, -200.0).astype(np.float64)
+        env_db = db(env, -200.0).astype(np.float32)
         # Running maximum over [t, t + look) : hold ahead of peaks.
         self.hold_db = maximum_filter1d(env_db, size=self.look, origin=-(self.look // 2), mode="nearest")
-        self.kpower = loudness.kweighted_power(self.x, sr)
+        self.kpower = loudness.kweighted_power(self.x, sr).astype(np.float32)
         self.active = frame_reduce(np.mean(self.x ** 2, axis=1), int(sr * 0.01), np.mean) > 1e-7
         self.internal_ceiling = settings.ceiling_dbtp - settings.safety_margin_db
         # Coarse (decimated) copies used only to search the input gain quickly.
@@ -98,18 +98,27 @@ class LimiterModel:
     COARSE = 8
 
     def _curve(self, hold_db: np.ndarray, gain_db: float, rate: float, look: int) -> np.ndarray:
+        """Gain-reduction curve (dB). Uses float32 working arrays to bound memory on long files."""
         n = len(hold_db)
-        h = np.maximum(0.0, hold_db + gain_db - self.internal_ceiling)
+        h = np.maximum(np.float32(0.0), hold_db + np.float32(gain_db - self.internal_ceiling)).astype(np.float32)
         ramp = np.arange(n, dtype=np.float64) * (self.settings.fast_release_db_per_s / rate)
-        fast = np.maximum.accumulate(h + ramp) - ramp
+        fast = (np.maximum.accumulate(h + ramp) - ramp).astype(np.float32)
+        del ramp
         k = math.exp(-1.0 / (self.settings.slow_release_ms / 1000.0 * rate))
-        slow = signal.lfilter([1 - k], [1, -k], h)
-        r = np.maximum(fast, np.maximum(slow, h))
+        slow = signal.lfilter([1 - k], [1, -k], h).astype(np.float32)
+        r = np.maximum(fast, slow)
+        np.maximum(r, h, out=r)
+        del fast, slow, h
         # Moving average over the trailing lookahead window (attack ramp).
-        c = np.concatenate([[0.0], np.cumsum(r)])
-        idx = np.arange(1, n + 1)
-        lo = np.maximum(0, idx - look)
-        return (c[idx] - c[lo]) / (idx - lo)
+        c = np.empty(n + 1, dtype=np.float64)
+        c[0] = 0.0
+        np.cumsum(r, out=c[1:])
+        out = np.empty(n, dtype=np.float32)
+        m = min(look, n)
+        out[:m] = c[1:m + 1] / np.arange(1, m + 1)
+        if n > m:
+            out[m:] = (c[m + 1:] - c[1:n - m + 1]) / look
+        return out
 
     def gain_reduction(self, gain_db: float) -> np.ndarray:
         return self._curve(self.hold_db, gain_db, self.sr, self.look)
@@ -140,7 +149,7 @@ class LimiterModel:
 
     def render(self, gain_db: float) -> tuple[np.ndarray, np.ndarray]:
         gr = self.gain_reduction(gain_db)
-        gain = 10 ** ((gain_db - gr) / 20.0)
+        gain = np.power(10.0, (gain_db - gr.astype(np.float64)) / 20.0)
         return self.x * gain[:, None], gr
 
 

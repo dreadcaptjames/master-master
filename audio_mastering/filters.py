@@ -182,30 +182,45 @@ def fir_response_db(h: np.ndarray, freqs: np.ndarray, sr: int) -> np.ndarray:
 # --------------------------------------------------------------------------- oversampling
 
 
-def true_peak_envelope(x: np.ndarray, oversample: int = 4, chunk: int = 1 << 18) -> np.ndarray:
+@lru_cache(maxsize=4)
+def _true_peak_phases(oversample: int = 4, taps_per_phase: int = 12) -> tuple[np.ndarray, int]:
+    """Polyphase interpolation filter in the style of ITU-R BS.1770-4 Annex 2 (48 taps, 4 phases)."""
+    n = oversample * taps_per_phase
+    h = signal.firwin(n, 1.0 / oversample, window=("kaiser", 6.0)) * oversample
+    phases = np.stack([h[k::oversample] for k in range(oversample)])
+    # Filter delay is (n-1)/2 upsampled samples; shifting by this many input samples places
+    # all phases inside [t, t+1).
+    shift = int(math.ceil((n - 1) / 2 / oversample))
+    return phases, shift
+
+
+def true_peak_envelope(x: np.ndarray, oversample: int = 4, chunk: int = 1 << 20) -> np.ndarray:
     """Per-sample maximum absolute inter-sample value across channels.
 
-    Returns a float32 array of length ``frames`` where each element is the
-    largest oversampled magnitude within that sample period (stereo-linked).
-    Processing is chunked so memory stays bounded for long recordings.
+    Element ``t`` is the largest magnitude of the 4x interpolated signal within
+    [t, t+1) sample periods (and of the sample itself), stereo-linked. Uses a
+    48-tap polyphase interpolator applied chunk-wise so memory stays bounded.
     """
     x = np.asarray(x)
     if x.ndim == 1:
         x = x[:, None]
     n = x.shape[0]
-    pad = 64
-    out = np.empty(n, dtype=np.float32)
+    phases, shift = _true_peak_phases(oversample)
+    taps = phases.shape[1]
+    out = np.abs(x).max(axis=1).astype(np.float32)
+    phases32 = phases.astype(np.float32)
     for start in range(0, n, chunk):
         stop = min(n, start + chunk)
-        a = max(0, start - pad)
-        b = min(n, stop + pad)
-        seg = np.asarray(x[a:b], dtype=np.float64)
-        up = signal.resample_poly(seg, oversample, 1, axis=0)
-        lo = (start - a) * oversample
-        hi = lo + (stop - start) * oversample
-        ch = up.shape[1]
-        block = np.abs(up[lo:hi].astype(np.float32)).reshape(-1, oversample * ch).max(axis=1)
-        out[start:stop] = np.maximum(block, np.abs(x[start:stop]).reshape(-1, ch).max(axis=1))
+        a = max(0, start + shift - taps + 1)
+        b = min(n, stop + shift)
+        lo = start + shift - a
+        view = out[start:stop]
+        for ch in range(x.shape[1]):
+            seg = np.asarray(x[a:b, ch], dtype=np.float32)
+            for k in range(oversample):
+                y = np.convolve(seg, phases32[k], mode="full")[lo:lo + (stop - start)]
+                np.abs(y, out=y)
+                np.maximum(view[: len(y)], y, out=view[: len(y)])
     return out
 
 

@@ -266,9 +266,28 @@ def _stage(request: ExportRequest, staging: Path, progress: Progress, outcome: E
     master = np.asarray(request.audio, dtype=np.float64)
     resampled: dict[int, np.ndarray] = {}
 
+    src_notes: dict[int, str] = {}
+
     def audio_at(rate: int) -> np.ndarray:
         if rate not in resampled:
-            resampled[rate] = resample(master, request.sample_rate, rate)
+            if rate == request.sample_rate:
+                resampled[rate] = master
+            else:
+                converted = resample(master, request.sample_rate, rate)
+                # Resampling can create new inter-sample peaks: apply a true-peak safety
+                # pass that only reduces samples exceeding the ceiling.
+                from .filters import db, true_peak_envelope
+                from .limiting import LimiterModel, LimiterSettings
+
+                before = float(db(true_peak_envelope(converted).max()))
+                if before > request.ceiling_dbtp - 0.05:
+                    converted, _ = LimiterModel(converted, rate, LimiterSettings(
+                        ceiling_dbtp=request.ceiling_dbtp, safety_margin_db=0.15)).render(0.0)
+                    src_notes[rate] = (f"Converted {request.sample_rate} Hz -> {rate} Hz; true-peak safety pass "
+                                       f"applied ({before:.2f} dBTP after conversion).")
+                else:
+                    src_notes[rate] = f"Converted {request.sample_rate} Hz -> {rate} Hz (no peak correction needed)."
+                resampled[rate] = converted
         return resampled[rate]
 
     staged = []
@@ -292,6 +311,8 @@ def _stage(request: ExportRequest, staging: Path, progress: Progress, outcome: E
         report = verify_file(target, key, audio_at(rate), rate, request.ceiling_dbtp, request.ffmpeg, staging, fmt.lossy)
         if fmt.lossy and rate != sr_out:
             report.checks.append(_note(f"{fmt.label} encoded at {rate} Hz (format maximum)."))
+        if rate in src_notes:
+            report.checks.append(_note(src_notes[rate]))
         outcome.reports.append(report)
         staged.append((key, target, Path(name)))
     return staged

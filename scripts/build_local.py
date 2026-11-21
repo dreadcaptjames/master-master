@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.skip_tests:
             log("Tests skipped by request (--skip-tests).")
         else:
-            status["tests"] = run_tests(env_python, log, logs).describe()
+            status["tests"] = run_tests(env_python, log, logs).describe().replace("Tests: ", "")
         pyinstaller(env_python, log, ROOT / "build" / "pyinstaller", ROOT / "dist")
         exe = packaged_executable(ROOT / "dist")
         if args.skip_smoke_test:
