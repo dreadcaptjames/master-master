@@ -1,0 +1,63 @@
+{
+  "cases": {
+    "programme_default": {
+      "metrics": {
+        "compressor_gr_mean_db": 1.505,
+        "crest_factor_db": 14.385,
+        "integrated_lufs": -13.092,
+        "limiter_gr_p995_db": 4.298,
+        "limiter_gr_peak_db": 5.82,
+        "loudness_range_lu": 15.943,
+        "sample_peak_dbfs": -1.106,
+        "transient_change_db": -0.824,
+        "true_peak_dbtp": -1.096
+      },
+      "sha256_q20": "bd6cfa9886b5e6c848a7dc981f0e7a90eb77905e310c30c83651ae4a2cdb82a8",
+      "stages": {
+        "character": "bypassed",
+        "compressor": "applied",
+        "dc": "bypassed",
+        "dynamic_eq": "applied",
+        "enhancement": "bypassed",
+        "export": "pending",
+        "lf_stereo": "bypassed",
+        "limiter": "applied",
+        "multiband": "applied",
+        "qc": "flagged",
+        "reference_eq": "bypassed",
+        "subsonic": "bypassed",
+        "tonal_eq": "applied"
+      }
+    },
+    "programme_loud": {
+      "metrics": {
+        "compressor_gr_mean_db": 1.891,
+        "crest_factor_db": 12.798,
+        "integrated_lufs": -11.551,
+        "limiter_gr_p995_db": 6.676,
+        "limiter_gr_peak_db": 9.325,
+        "loudness_range_lu": 9.832,
+        "sample_peak_dbfs": -1.106,
+        "transient_change_db": -1.189,
+        "true_peak_dbtp": -1.099
+      },
+      "sha256_q20": "cfbca5cfc604bcc22eff5a0b62021f44702496e06759a8f4d4933ebb3e02525e",
+      "stages": {
+        "character": "bypassed",
+        "compressor": "applied",
+        "dc": "bypassed",
+        "dynamic_eq": "applied",
+        "enhancement": "bypassed",
+        "export": "pending",
+        "lf_stereo": "bypassed",
+        "limiter": "partial",
+        "multiband": "applied",
+        "qc": "flagged",
+        "reference_eq": "bypassed",
+        "subsonic": "bypassed",
+        "tonal_eq": "applied"
+      }
+    }
+  },
+  "platform": "Linux-x86_64"
+}

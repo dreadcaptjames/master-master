@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "audio-mastering"
+version = "1.0.0"
+description = "Offline, cross-platform audio mastering workstation with analysis, candidates, adaptive revisions and verified export"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "soundfile>=0.12",
+    "pyloudnorm>=0.1.1",
+    "PySide6>=6.6",
+    "miniaudio>=1.59",
+]
+
+[project.optional-dependencies]
+build = ["pytest>=8.0", "pyinstaller>=6.6"]
+
+[project.scripts]
+audio-mastering = "audio_mastering.__main__:main"
+
+[tool.setuptools]
+packages = ["audio_mastering", "audio_mastering.gui", "audio_mastering.gui.pages"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "gui: requires a working Qt platform (offscreen is used automatically)",
+    "ffmpeg: requires an FFmpeg executable",
+    "slow: long-running integration test",
+    "packaging: builds the application with PyInstaller (opt-in: RUN_PACKAGING_TESTS=1)",
+    "linux_only: runs only on Linux",
+    "windows_only: runs only on Windows",
+    "macos_only: runs only on macOS",
+    "posix_only: runs only on Linux or macOS",
+]
+filterwarnings = ["ignore::DeprecationWarning"]
