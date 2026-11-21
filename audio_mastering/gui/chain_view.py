@@ -6,7 +6,7 @@ from typing import Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QPainter, QPen, QPolygonF
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ..engine import CHAIN_GROUPS
 from .theme_manager import theme_manager
@@ -42,7 +42,8 @@ class ChainView(QWidget):
         self.setMinimumHeight(86 if compact else 150)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed if compact else QSizePolicy.Preferred)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Processing chain. Click a stage group to see its decisions, measurements and parameters.")
+        self.hovered: Optional[str] = None
+        self.setMouseTracking(True)
         theme_manager().changed.connect(self.update)
 
     def set_stages(self, stages: list) -> None:
@@ -90,7 +91,7 @@ class ChainView(QWidget):
             status = group_status(stages)
             col = status_color(status)
             p.setPen(QPen(tm.qcolor("accent") if key == self.selected else col, 2.2 if key == self.selected else 1.4))
-            fill = tm.qcolor("panel_alt_bg")
+            fill = tm.qcolor("button_hover") if key == self.hovered else tm.qcolor("panel_alt_bg")
             p.setBrush(fill)
             p.drawRoundedRect(rect, 7, 7)
             p.fillRect(QRectF(rect.left() + 1, rect.top() + 1, rect.width() - 2, 5), col)
@@ -127,6 +128,35 @@ class ChainView(QWidget):
                 p.drawPolygon(QPolygonF([QPointF(nxt.left() - 2, y), QPointF(nxt.left() - 7, y - 4),
                                          QPointF(nxt.left() - 7, y + 4)]))
         p.end()
+
+    def _key_at(self, pos):
+        for key, title, rect in self._boxes():
+            if rect.contains(pos):
+                return key, title
+        return None, None
+
+    def mouseMoveEvent(self, event):
+        key, title = self._key_at(event.position())
+        if key != self.hovered:
+            self.hovered = key
+            self.update()
+            if key is None:
+                QToolTip.hideText()
+                return
+            stages = [s for s in self.stages if s.group == key]
+            lines = [f"<b>{title}</b>"]
+            if not stages:
+                lines.append("Not run yet.")
+            for st in stages:
+                lines.append(f"<span style='color:{status_color(st.status).name()}'>●</span> <b>{st.name}</b>: "
+                             f"{STATUS_LABELS.get(st.status, st.status)}<br>&nbsp;&nbsp;&nbsp;{st.summary}")
+            lines.append("<i>Click for decisions, measurements and parameters.</i>")
+            QToolTip.showText(event.globalPosition().toPoint(), "<br>".join(lines), self)
+
+    def leaveEvent(self, event):
+        self.hovered = None
+        self.update()
+        super().leaveEvent(event)
 
     def mousePressEvent(self, event):
         for key, _title, rect in self._boxes():

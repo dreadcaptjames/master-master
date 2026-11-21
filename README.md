@@ -42,7 +42,10 @@ your final listening approval.
 9. **Appearance**: five themes (Dark Navy, Graphite, Dark Red, Light, High Contrast), accent, waveform and
    meter colours, density, text size, contrast and animation. Changes apply immediately and persist.
 
-Keyboard: `Space` play/pause, `Ctrl+1` … `Ctrl+6` switch workspaces. Drag a file onto the window to import it.
+Keyboard: `Space` play/pause, `Left`/`Right` seek 5 s, `A` switch original/master, `Ctrl+O` import,
+`Ctrl+Return` master, `Esc` cancel, `Ctrl+1` … `Ctrl+6` switch workspaces, `F1` lists all shortcuts.
+Drag a file onto the window (or click the empty waveform) to import it. The sidebar tracks your progress
+(import → master → listen & approve → export), and completions or failures appear as notifications.
 
 ## Run from source
 

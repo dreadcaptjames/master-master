@@ -36,7 +36,11 @@ class ThemeManager(QObject):
         self.animations = prefs.animations
         app = app or QApplication.instance()
         if app is not None:
-            app.setStyleSheet(themes.build_stylesheet(self.theme, self.text_scale, self.density))
+            try:
+                icons = themes.write_indicator_icons(self.theme)
+            except OSError:
+                icons = None
+            app.setStyleSheet(themes.build_stylesheet(self.theme, self.text_scale, self.density, icons))
             app.setPalette(self.palette())
             font = app.font()
             font.setPointSizeF(10.0 * self.text_scale / 100.0)

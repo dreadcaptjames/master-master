@@ -80,6 +80,10 @@ class SpectrumView(QWidget):
                 continue
             y = r.bottom() - frac * r.height()
             p.drawLine(QPointF(r.left() + i * bw + 1, y), QPointF(r.left() + (i + 1) * bw - 1, y))
+        if not self.caption and float(np.max(self.levels)) <= FLOOR_DB:
+            p.setPen(tm.qcolor("text_muted"))
+            p.setFont(tm.font(1.0))
+            p.drawText(r, Qt.AlignCenter, "The spectrum of the audible version appears here, following the playback position")
         if self.caption:
             p.setPen(tm.qcolor("text_muted"))
             p.drawText(QRectF(r.left(), r.top(), r.width() - 6, 16), Qt.AlignRight, self.caption)

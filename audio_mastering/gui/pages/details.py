@@ -7,14 +7,15 @@ import json
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import (QComboBox, QHeaderView, QListWidget, QPushButton, QSplitter, QTextBrowser, QTreeWidget,
+from PySide6.QtWidgets import (QComboBox, QHeaderView, QListWidget, QListWidgetItem, QPushButton, QSplitter, QTextBrowser, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ... import paths
 from ...engine import CHAIN_GROUPS
 from ..chain_view import ChainView
 from ..context import AppContext
-from ..widgets import STATUS_LABELS, DataTable, group, hbox, label, status_color
+from ..icons import severity_icon
+from ..widgets import STATUS_LABELS, DataTable, group, hbox, humanize_key, label, status_color
 
 
 class DetailsPage(QWidget):
@@ -27,7 +28,7 @@ class DetailsPage(QWidget):
         self.master_combo = QComboBox()
         outer.addLayout(hbox(label("Processing chain of", "muted"), self.master_combo, None))
         self.chain = ChainView(compact=False)
-        self.chain.setMinimumHeight(190)
+        self.chain.setMinimumHeight(150)
         outer.addWidget(self.chain)
         split = QSplitter(Qt.Horizontal)
         split.setChildrenCollapsible(False)
@@ -36,6 +37,8 @@ class DetailsPage(QWidget):
         self.tree.header().setStretchLastSection(False)
         self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
         self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        self.tree.setIndentation(14)
+        self.tree.setUniformRowHeights(True)
         self.detail = QTextBrowser()
         self.detail.setOpenExternalLinks(False)
         left = group("Stages", self.tree)
@@ -104,15 +107,15 @@ class DetailsPage(QWidget):
         self.warnings.clear()
         if r:
             for w in r.warnings:
-                self.warnings.addItem("⚠ " + w)
+                QListWidgetItem(severity_icon("warning"), w, self.warnings)
             for st in r.stages:
                 if st.status == "failed":
-                    self.warnings.addItem(f"✖ {st.name}: {st.summary}")
+                    QListWidgetItem(severity_icon("error"), f"{st.name}: {st.summary}", self.warnings)
         for exp in s.export_history:
             for e in exp.get("errors", []):
-                self.warnings.addItem("✖ Export: " + e)
+                QListWidgetItem(severity_icon("error"), "Export: " + e, self.warnings)
         if self.warnings.count() == 0:
-            self.warnings.addItem("No warnings.")
+            QListWidgetItem(severity_icon("ok"), "No warnings.", self.warnings)
         rows = []
         for h in s.render_history:
             res = "; ".join(f"{k}: {v['integrated_lufs']:.1f} LUFS, score {v['score']}, {v['revisions']} rev."
@@ -121,7 +124,9 @@ class DetailsPage(QWidget):
         self.history.set_rows(rows)
         self.diag.setPlainText(self.diagnostics_fn())
         if r is None:
-            self.detail.setHtml("<p>Render a master to see the processing decisions.</p>")
+            self.detail.setHtml("<h3>No processing decisions yet</h3><p>Master a recording in the Mastering workspace. "
+                                "Every stage of the chain will be listed here with whether it was applied or bypassed, "
+                                "the measurements behind that decision and the parameters used.</p>")
 
     def show_group(self, key: str) -> None:
         self.chain.set_selected(key)
@@ -142,20 +147,30 @@ class DetailsPage(QWidget):
         self.detail.setHtml("".join(self._stage_html(st) for st in stages) or "<p>No stages.</p>")
 
     def _stage_html(self, st) -> str:
+        tm = self.ctx.theme
         color = status_color(st.status).name()
+        muted = tm.qcolor("text_muted").name()
+        border = tm.qcolor("border").name()
 
         def table(d: dict) -> str:
             if not d:
-                return "<p><i>None</i></p>"
-            rows = "".join(f"<tr><td style='padding-right:12px'>{html.escape(str(k))}</td><td>{html.escape(_fmt(v))}</td></tr>"
-                           for k, v in d.items())
-            return f"<table>{rows}</table>"
+                return f"<p style='color:{muted}'><i>None recorded</i></p>"
+            rows = "".join(
+                f"<tr><td style='padding:3px 16px 3px 0; color:{muted}'>{html.escape(humanize_key(k))}</td>"
+                f"<td style='padding:3px 0'>{html.escape(_fmt(v))}</td></tr>" for k, v in d.items())
+            return f"<table cellspacing='0'>{rows}</table>"
 
-        reasons = "".join(f"<li>{html.escape(x)}</li>" for x in st.reasons) or "<li><i>No specific findings</i></li>"
-        return (f"<h3>{html.escape(st.name)} <span style='color:{color}'>[{STATUS_LABELS.get(st.status, st.status)}]</span></h3>"
-                f"<p>{html.escape(st.summary)}</p><b>Detected problems / reasons</b><ul>{reasons}</ul>"
-                f"<b>Measurements supporting the decision</b>{table(st.measurements)}"
-                f"<b>Parameters</b>{table(st.parameters)}<p style='color:gray'>Processing time {st.duration_s:.2f} s</p><hr>")
+        reasons = "".join(f"<li>{html.escape(x)}</li>" for x in st.reasons) or \
+            f"<li style='color:{muted}'><i>No problems detected for this stage</i></li>"
+        badge = (f"<span style='background:{color}; color:#000; border-radius:6px; padding:1px 8px;'>&nbsp;"
+                 f"{STATUS_LABELS.get(st.status, st.status)}&nbsp;</span>")
+        return (f"<h3 style='margin-bottom:2px'>{html.escape(st.name)} &nbsp;{badge}</h3>"
+                f"<p style='margin-top:4px'>{html.escape(st.summary)}</p>"
+                f"<p style='margin-bottom:2px'><b>Why</b></p><ul style='margin-top:0'>{reasons}</ul>"
+                f"<p style='margin-bottom:2px'><b>Measurements behind the decision</b></p>{table(st.measurements)}"
+                f"<p style='margin-bottom:2px'><b>Parameters</b></p>{table(st.parameters)}"
+                f"<p style='color:{muted}'>Processing time {st.duration_s:.2f} s</p>"
+                f"<hr style='border:0; border-top:1px solid {border}'>")
 
     def _write_report(self) -> None:
         try:

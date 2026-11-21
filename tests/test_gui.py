@@ -164,3 +164,66 @@ def test_player_controller_ab(qapp):
     pc.seek(0.5)
     assert abs(pc.engine.position_seconds - 0.5) < 1e-6
     pc.shutdown()
+
+
+def test_empty_states_and_guidance(window, qapp):
+    w, ctx = window
+    assert w.pages["Analysis"].container.is_empty
+    assert w.pages["Candidate Comparison"].container.is_empty
+    page = w.pages["Mastering"]
+    assert not page.master_btn.isEnabled()
+    assert "Import a mix" in page.mode_label.text()
+    exp = w.pages["Export"]
+    assert not exp.export_btn.isEnabled()
+    assert "Approve" in exp.export_btn.toolTip()
+    w.pages["Analysis"].empty.action.click()
+    qapp.processEvents()
+    assert w.stack.currentWidget() is page
+
+
+def test_workflow_steps_and_toast(window, qapp, wav_file):
+    w, ctx = window
+    assert w.steps[0].property("current") == "true"
+    w.pages["Mastering"].import_source(str(wav_file))
+    ctx.runner.wait(120000)
+    qapp.processEvents()
+    assert w.steps[0].property("done") == "true" and w.steps[1].property("current") == "true"
+    assert w.toast.isVisible() and "Analysed" in w.toast.text.text()
+    assert w.windowTitle().startswith("Song.wav")
+    assert not w.pages["Analysis"].container.is_empty
+
+
+def test_appearance_page_follows_theme(window, qapp):
+    w, ctx = window
+    page = w.pages["Appearance"]
+    page.cards["Graphite"].clicked.emit("Graphite")
+    qapp.processEvents()
+    assert ctx.theme.theme.name == "Graphite" and ctx.prefs.theme == "Graphite"
+    assert page.cards["Graphite"].property("selected") == "true"
+    assert page.cards["Dark Navy"].property("selected") == "false"
+    ctx.prefs.theme = "Light"
+    ctx.theme.apply(ctx.prefs)                       # changed elsewhere -> page stays in sync
+    assert page.cards["Light"].property("selected") == "true"
+    ctx.prefs.theme = "Dark Navy"
+    ctx.theme.apply(ctx.prefs)
+
+
+def test_stylesheet_uses_indicator_icons(qapp):
+    from audio_mastering import themes
+
+    t = themes.available_themes()["Dark Navy"]
+    d = themes.write_indicator_icons(t)
+    for name in ("check.svg", "dot.svg", "down.svg", "right.svg"):
+        assert (d / name).exists()
+    css = themes.build_stylesheet(t, 100, "comfortable", d)
+    assert "check.svg" in css and "down.svg" in css
+
+
+def test_readable_labels():
+    from audio_mastering.gui.widgets import SHORTCUTS, humanize_key, signed
+
+    assert humanize_key("dc_offset_dbfs") == "DC offset (dBFS)"
+    assert humanize_key("compression_strength") == "Compression strength"
+    assert humanize_key("gain_reduction_peak_db") == "Gain reduction peak (dB)"
+    assert signed(1.5) == "+1.50" and signed(-0.25) == "-0.25" and signed(None) == "-"
+    assert any(k == "Space" for k, _ in SHORTCUTS)

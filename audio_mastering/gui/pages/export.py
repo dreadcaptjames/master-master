@@ -36,6 +36,7 @@ class ExportPage(QWidget):
         ll.setContentsMargins(0, 0, 6, 0)
         ll.setSpacing(12)
         self.approval = label("", "notice", wrap=True)
+        self.approval.setTextFormat(Qt.RichText)
         ll.addWidget(self.approval)
         self.format_boxes: dict[str, QCheckBox] = {}
         fmt_widgets = []
@@ -78,7 +79,8 @@ class ExportPage(QWidget):
         self.ffmpeg_install = QPushButton("Install FFmpeg…")
         self.ffmpeg_recheck = QPushButton("Check Again")
         self.export_btn = QPushButton("Export Approved Master")
-        self.export_btn.setProperty("role", "primary")
+        self.export_btn.setProperty("role", "primary-large")
+        self.export_btn.setMinimumHeight(42)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.setProperty("role", "danger")
         self.progress = QProgressBar()
@@ -201,10 +203,31 @@ class ExportPage(QWidget):
         ok = (req is not None and bool(self.selected_formats()) and bool(self.dest_edit.text())
               and Path(self.dest_edit.text()).is_dir() and (ffmpeg_ok or not needs_ffmpeg) and not busy)
         self.export_btn.setEnabled(ok)
-        self.cancel_btn.setEnabled(busy and self.ctx.runner.name == "export")
+        exporting = busy and self.ctx.runner.name in ("export", "ffmpeg")
+        self.cancel_btn.setEnabled(exporting)
+        self.cancel_btn.setVisible(exporting)
+        self.progress.setVisible(exporting or self.progress.value() > 0)
+        if self.results.topLevelItemCount() == 0:
+            placeholder = QTreeWidgetItem(["No export yet", "", "Every exported file is re-opened and checked "
+                                           "(decoding, duration, channels, loudness, true peak, waveform match)."])
+            placeholder.setForeground(0, self.palette().placeholderText())
+            self.results.addTopLevelItem(placeholder)
         self.ffmpeg_install.setEnabled(not busy)
-        if needs_ffmpeg and not ffmpeg_ok:
-            self.status.setText("MP3/M4A need FFmpeg. Install it below or deselect those formats.")
+        reason = ""
+        if req is None:
+            reason = "Approve a master in Candidate Comparison to enable export."
+        elif not self.selected_formats():
+            reason = "Select at least one output format."
+        elif not self.dest_edit.text():
+            reason = "Choose a destination folder."
+        elif not Path(self.dest_edit.text()).is_dir():
+            reason = "The destination folder no longer exists; choose another."
+        elif needs_ffmpeg and not ffmpeg_ok:
+            reason = "MP3/M4A need FFmpeg. Install it below or deselect those formats."
+        if not busy and (reason or self.status.text().startswith(("Approve", "Select", "Choose", "The destination",
+                                                                    "MP3/M4A", "Ready"))):
+            self.status.setText(reason or f"Ready to export {len(self.selected_formats())} file(s).")
+        self.export_btn.setToolTip(reason or "Render, verify and publish the approved master.")
 
     # ------------------------------------------------------------------ export
     def start_export(self) -> bool:
@@ -234,7 +257,6 @@ class ExportPage(QWidget):
         dest = self.dest_edit.text()
         rate = int(self.rate_combo.currentData() or 0) or None
         dither = self.dither_box.isChecked()
-        self.results.clear()
         self.errors.clear()
         return self.ctx.runner.start("export", lambda progress: self.ctx.session.export(
             dest, fmts, rate, dither, policy, progress))
@@ -258,6 +280,7 @@ class ExportPage(QWidget):
 
     def show_outcome(self, outcome) -> None:
         self.results.clear()
+        self.errors.clear()
         for rep in outcome.reports:
             top = QTreeWidgetItem([Path(rep.path).name, rep.status.upper(), rep.path])
             top.setForeground(1, status_color(rep.status))

@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QPushButt
 from ...candidates import CANDIDATES, comparison_table, find_definition
 from ..context import AppContext
 from ..transport import TransportBar
-from ..widgets import DataTable, group, hbox, label
+from ..widgets import ContentOrEmpty, DataTable, EmptyState, group, hbox, humanize_key, label
 
 
 class ScoreBars(QWidget):
@@ -62,12 +62,13 @@ class CandidateCard(QFrame):
         super().__init__(parent)
         self.ctx = ctx
         self.label_text = ""
-        self.setProperty("role", "panel")
+        self.setProperty("role", "card")
+        self.setProperty("selected", "false")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         self.title = label("", "heading")
-        self.badge = label("", "pill")
+        self.badge = label("", "badge")
         self.objective = label("", "muted", wrap=True)
         self.score = label("", "title")
         self.score.setToolTip("Technical score: weighted combination of the measured components below. It is not a "
@@ -120,7 +121,15 @@ class CandidateCard(QFrame):
         self.bars.set_items([(n.replace("_", " ").capitalize(), v, sc.get("weights", {}).get(n, 0.0))
                              for n, v in sc.get("components", {}).items()])
         self.select_btn.setChecked(selected)
-        self.select_btn.setText("Selected" if selected else "Select")
+        self.select_btn.setText("✓ Selected" if selected else "Select")
+        approved = self.ctx.session.approved_label == r.label
+        if approved:
+            self.badge.setText("Approved" if not recommended else "Recommended · Approved")
+            self.badge.setVisible(True)
+        if self.property("selected") != ("true" if selected else "false"):
+            self.setProperty("selected", "true" if selected else "false")
+            self.style().unpolish(self)
+            self.style().polish(self)
 
 
 class CandidatesPage(QWidget):
@@ -132,11 +141,18 @@ class CandidatesPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        page.addWidget(scroll)
+        self.empty = EmptyState("No candidates yet",
+                                "Master the imported mix to compare candidates. With 'Generate three candidates' enabled, "
+                                "Dynamic, Balanced and Dense versions are rendered independently and measured the same "
+                                "way, so you can listen and choose.", "Go to Mastering")
+        self.empty.action.clicked.connect(lambda: ctx.navigate.emit("Mastering"))
+        self.container = ContentOrEmpty(scroll, self.empty)
+        page.setContentsMargins(12, 12, 12, 12)
+        page.addWidget(self.container)
         body = QWidget()
         scroll.setWidget(body)
         outer = QVBoxLayout(body)
-        outer.setContentsMargins(12, 12, 12, 12)
+        outer.setContentsMargins(0, 0, 6, 0)
         outer.setSpacing(10)
         self.recommendation = label("Render masters from the Mastering workspace to compare candidates.", "notice", wrap=True)
         outer.addWidget(self.recommendation)
@@ -198,6 +214,7 @@ class CandidatesPage(QWidget):
     def refresh(self) -> None:
         s = self.ctx.session
         results = list(s.results.values())
+        self.container.set_empty(not results)
         rec = (s.recommendation or {}).get("recommended")
         for i, card in enumerate(self.cards):
             if i < len(results):
@@ -221,7 +238,8 @@ class CandidatesPage(QWidget):
         rev_rows, tips = [], []
         for r in results:
             for rev in r.revisions:
-                rev_rows.append([r.label, rev.attempt, rev.problem, rev.parameter, rev.previous_value, rev.revised_value,
+                rev_rows.append([r.label, rev.attempt, rev.problem, humanize_key(rev.parameter), rev.previous_value,
+                                 rev.revised_value,
                                  rev.score_before, rev.score_after, "Accepted" if rev.accepted else "Rejected",
                                  rev.explanation])
                 tips.append("Before: " + ", ".join(f"{k}={v}" for k, v in rev.measurements_before.items()) +
@@ -232,9 +250,11 @@ class CandidatesPage(QWidget):
                          "", None, None, None, None, "", ""]]
         self.revisions.set_rows(rev_rows, tips)
         if s.approved_label:
-            self.approval_label.setText(f"Approved: {s.approved_label}")
+            self.approval_label.setText(f"✓ Approved: {s.approved_label}")
         else:
-            self.approval_label.setText("No master approved")
+            self.approval_label.setText("Not approved yet")
+        self.approve_btn.setToolTip("Tick the listening confirmation first." if not self.listened.isChecked()
+                                    else "Approve the selected master for export.")
         if s.approved_label != s.selected_label:
             self.listened.setChecked(False)
         self._update_buttons()

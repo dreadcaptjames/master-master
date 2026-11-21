@@ -18,6 +18,7 @@ from ..context import AppContext
 from ..spectrum_view import SpectrumView
 from ..transport import TransportBar
 from ..waveform import WaveformView, format_time
+from ..icons import severity_icon
 from ..widgets import DataTable, ParameterSlider, group, hbox, label
 
 AUDIO_FILTER = "Audio files (" + " ".join(f"*{e}" for e in SUPPORTED_EXTENSIONS) + ");;All files (*)"
@@ -76,7 +77,7 @@ class MasteringPage(QWidget):
         self._spectrum_timer.setInterval(33)
         self._spectrum_timer.timeout.connect(self._update_spectrum)
         self._spectrum_timer.start()
-        self.update_state()
+        self.refresh_results()
 
     # ------------------------------------------------------------------ layout
     def _build_left(self) -> QWidget:
@@ -95,6 +96,7 @@ class MasteringPage(QWidget):
         self.ref_clear = QPushButton("Clear")
         self.ref_label = label("No reference loaded (optional).", "muted", wrap=True)
         lay.addWidget(group("Reference Track", hbox(self.ref_btn, self.ref_clear), self.ref_label))
+        self.ref_hint = label("Load a reference track to enable Reference EQ influence.", "hint", wrap=True)
         self.profile_combo = QComboBox()
         self.profile_combo.setToolTip("Starting point for the intent controls. Adjust sliders freely afterwards.")
         self.profile_save = QPushButton("Save As…")
@@ -115,6 +117,8 @@ class MasteringPage(QWidget):
             s = ParameterSlider(title, lo, hi, default, step, unit, tip, dec, **kwargs)
             self.sliders[key] = s
             intent_widgets.append(s)
+        idx = intent_widgets.index(self.sliders["reference_influence"])
+        intent_widgets.insert(idx + 1, self.ref_hint)
         lay.addWidget(group("Mastering Intent", *intent_widgets, spacing=4))
         self.opt_tonal = QCheckBox("Tonal EQ correction")
         self.opt_tonal.setToolTip("Broad EQ only when regions fall outside the tolerance corridor (max 1.5 dB).")
@@ -155,7 +159,7 @@ class MasteringPage(QWidget):
         self.overlay_box.setChecked(True)
         lay.addLayout(hbox(self.view_label, None, self.overlay_box))
         self.waveform = WaveformView()
-        lay.addWidget(self.waveform, 5)
+        lay.addWidget(self.waveform, 6)
         self.transport = TransportBar(self.ctx.player, show_devices=True)
         lay.addWidget(self.transport)
         lay.addWidget(label("Spectrum (follows playback)", "heading"))
@@ -172,17 +176,23 @@ class MasteringPage(QWidget):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(6, 0, 6, 0)
         lay.setSpacing(10)
-        self.master_btn = QPushButton("Master")
-        self.master_btn.setProperty("role", "primary")
-        self.master_btn.setToolTip("Analyse decisions, render and verify (runs in the background)")
+        self.master_btn = QPushButton("Start Mastering")
+        self.master_btn.setProperty("role", "primary-large")
+        self.master_btn.setToolTip("Decide, render and verify in the background (Ctrl+Enter)")
+        self.master_btn.setCursor(Qt.PointingHandCursor)
         self.cancel_btn = QPushButton("Cancel")
         self.cancel_btn.setProperty("role", "danger")
+        self.cancel_btn.setToolTip("Stop the running job (Esc). Previous results stay intact.")
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setValue(0)
         self.progress.setFormat("%p%")
         self.status_label = label("Import a mix to begin.", "muted", wrap=True)
-        lay.addWidget(group("Mastering", hbox(self.master_btn, self.cancel_btn), self.progress, self.status_label))
+        self.mode_label = label("", "muted", wrap=True)
+        mastering_box = group("Mastering", self.master_btn, self.mode_label, hbox(self.progress, self.cancel_btn),
+                              self.status_label)
+        self.master_btn.setMinimumHeight(44)
+        lay.addWidget(mastering_box)
         self.metrics = DataTable(["Measurement", "Original", "Master"], stretch_column=0)
         self.metrics.setMinimumHeight(250)
         lay.addWidget(group("Technical Analysis", self.metrics), 3)
@@ -222,6 +232,7 @@ class MasteringPage(QWidget):
                     self.opt_adaptive, self.opt_candidates):
             box.toggled.connect(self._settings_changed)
         self.waveform.seek_requested.connect(c.player.seek)
+        self.waveform.import_requested.connect(self.choose_source)
         c.player.position_changed.connect(self.waveform.set_position)
         c.player.source_changed.connect(self._on_audible_source)
         self.overlay_box.toggled.connect(lambda _: self._on_audible_source(c.player.engine.active or ""))
@@ -289,6 +300,7 @@ class MasteringPage(QWidget):
         self.enh_slider.setEnabled(self.opt_enh.isChecked())
         self.ctx.prefs.mastering = self.current_settings().to_dict()
         self.ctx.save_prefs()
+        self.update_state()
 
     def _refresh_profiles(self) -> None:
         current = self.profile_combo.currentText()
@@ -493,14 +505,16 @@ class MasteringPage(QWidget):
                 rows.append([f"{title} ({unit})" if unit else title, round(ov, 2), round(mv, 2) if mv is not None else None])
         self.metrics.set_rows(rows)
         self.flags.clear()
-        if a is not None:
+        if a is None:
+            QListWidgetItem("Flags appear after a mix is imported.", self.flags)
+        else:
             for f in a.flags:
-                QListWidgetItem(("⚠ " if f["level"] == "warning" else "• ") + f["message"], self.flags)
+                QListWidgetItem(severity_icon(f["level"]), f["message"], self.flags)
             if not a.flags:
-                QListWidgetItem("No technical issues detected in the original.", self.flags)
+                QListWidgetItem(severity_icon("ok"), "No technical issues detected in the original.", self.flags)
         if r is not None:
             for w in r.warnings[:20]:
-                QListWidgetItem(f"⚠ [{r.label}] {w}", self.flags)
+                QListWidgetItem(severity_icon("warning"), f"{r.label}: {w}", self.flags)
             self.chain.set_stages(r.stages)
         else:
             self.chain.set_stages([])
@@ -510,7 +524,19 @@ class MasteringPage(QWidget):
         s = self.ctx.session
         busy = self.ctx.runner.busy
         self.master_btn.setEnabled(s.source is not None and not busy)
+        if s.source is None:
+            self.mode_label.setText("Import a mix to enable mastering (Ctrl+O, or drop a file on the window).")
+        elif busy:
+            self.mode_label.setText("Working in the background. You can keep listening and browsing.")
+        else:
+            cand = self.opt_candidates.isChecked()
+            adaptive = self.opt_adaptive.isChecked()
+            self.mode_label.setText(("Renders Dynamic, Balanced and Dense candidates" if cand else "Renders one master")
+                                    + (" with adaptive revisions." if adaptive else " (fixed processing)."))
+        self.ref_hint.setVisible(s.reference is None)
         self.cancel_btn.setEnabled(busy)
+        self.cancel_btn.setVisible(busy)
+        self.progress.setVisible(busy or self.progress.value() > 0)
         self.import_btn.setEnabled(not busy)
         self.ref_btn.setEnabled(not busy)
         self.ref_clear.setEnabled(s.reference is not None and not busy)
@@ -528,8 +554,7 @@ class MasteringPage(QWidget):
             self.ref_label.setText("No reference loaded (optional).")
 
     def _log(self, level: str, message: str) -> None:
-        prefix = {"error": "✖ ", "warning": "⚠ "}.get(level, "")
-        item = QListWidgetItem(prefix + message)
+        item = QListWidgetItem(severity_icon(level), message)
         self.activity.addItem(item)
         self.activity.scrollToBottom()
         if self.activity.count() > 300:

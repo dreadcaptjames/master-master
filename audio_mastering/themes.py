@@ -106,7 +106,40 @@ def available_themes(directory: Optional[Path] = None) -> dict[str, Theme]:
     return dict(sorted(themes.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else 99))
 
 
-def build_stylesheet(theme: Theme, text_scale: float = 100.0, density: str = "comfortable") -> str:
+def write_indicator_icons(theme: Theme, directory: Optional[Path] = None) -> Path:
+    """Write small SVG indicators (check mark, arrows, radio dot) coloured for ``theme``.
+
+    Qt stylesheets reference images by file, so the icons are cached per colour set
+    in the private workspace.
+    """
+    import hashlib
+
+    c = theme.color
+    colours = (c("accent_text"), c("text_muted"), c("text"))
+    key = hashlib.sha1("|".join(colours).encode("utf-8")).hexdigest()[:10]
+    base = (directory or (paths.data_dir() / "ui-cache")) / key
+    base.mkdir(parents=True, exist_ok=True)
+    on_accent, muted, text = colours
+    svgs = {
+        "check.svg": f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3.2 8.4l3 3 6.6-7" '
+                     f'fill="none" stroke="{on_accent}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        "dot.svg": f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.6" fill="{on_accent}"/></svg>',
+        "down.svg": f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5" '
+                    f'fill="none" stroke="{muted}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        "right.svg": f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M4.5 2.5l3.5 3.5-3.5 3.5" '
+                     f'fill="none" stroke="{muted}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        "down_text.svg": f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><path d="M2.5 4.5l3.5 3.5 3.5-3.5" '
+                         f'fill="none" stroke="{text}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    }
+    for name, content in svgs.items():
+        target = base / name
+        if not target.exists():
+            target.write_text(content, encoding="utf-8")
+    return base
+
+
+def build_stylesheet(theme: Theme, text_scale: float = 100.0, density: str = "comfortable",
+                     icons: Optional[Path] = None) -> str:
     """Qt stylesheet for every standard widget, derived from theme tokens."""
     c = theme.color
     base = 10.0 * text_scale / 100.0
@@ -115,6 +148,20 @@ def build_stylesheet(theme: Theme, text_scale: float = 100.0, density: str = "co
     radius = 6
     hc = theme.name == "High Contrast"
     bw = 2 if hc else 1
+    icon_rules = ""
+    if icons is not None:
+        u = Path(icons).as_posix()
+        icon_rules = f"""
+QCheckBox::indicator:checked {{{{ image: url({u}/check.svg); }}}}
+QRadioButton::indicator:checked {{{{ image: url({u}/dot.svg); }}}}
+QComboBox::down-arrow {{{{ image: url({u}/down.svg); width: 11px; height: 11px; }}}}
+QComboBox::down-arrow:on {{{{ image: url({u}/down_text.svg); }}}}
+QTreeView::branch:has-children:!has-siblings:closed, QTreeView::branch:closed:has-children:has-siblings {{{{
+    image: url({u}/right.svg); }}}}
+QTreeView::branch:open:has-children:!has-siblings, QTreeView::branch:open:has-children:has-siblings {{{{
+    image: url({u}/down.svg); }}}}
+"""
+        icon_rules = icon_rules.replace("{{", "{").replace("}}", "}")
     return f"""
 * {{ font-size: {base:.1f}pt; }}
 QWidget {{ color: {c('text')}; selection-background-color: {c('selection')}; selection-color: {c('text')}; }}
@@ -196,4 +243,34 @@ QStatusBar {{ background: {c('sidebar_bg')}; color: {c('text_muted')}; border-to
 QMenu {{ background: {c('panel_bg')}; border: {bw}px solid {c('border_strong')}; }}
 QMenu::item:selected {{ background: {c('selection')}; }}
 QMessageBox QLabel {{ min-width: 320px; }}
+QLineEdit:focus, QComboBox:focus, QListWidget:focus, QTreeWidget:focus, QTableWidget:focus, QTextBrowser:focus {{
+    border-color: {c('accent')}; }}
+QPushButton:focus, QToolButton:focus, QCheckBox:focus, QRadioButton:focus {{ outline: none; }}
+QPushButton:focus {{ border-color: {c('accent')}; }}
+QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {c('accent')}; }}
+QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled {{ color: {c('text_muted')}; }}
+QComboBox:hover, QLineEdit:hover {{ border-color: {c('border_strong')}; }}
+QFrame[role="card"] {{ background-color: {c('panel_bg')}; border: {bw}px solid {c('border')}; border-radius: {radius + 4}px; }}
+QFrame[role="card"]:hover {{ border-color: {c('border_strong')}; }}
+QFrame[role="card"][selected="true"] {{ border: 2px solid {c('accent')}; background-color: {c('panel_alt_bg')}; }}
+QFrame[role="toast"] {{ background-color: {c('tooltip_bg')}; border: 1px solid {c('border_strong')}; border-radius: 8px; }}
+QFrame[role="toast"] QLabel {{ color: {c('tooltip_text')}; }}
+QFrame[role="empty"] {{ background-color: {c('panel_bg')}; border: {bw}px dashed {c('border_strong')}; border-radius: 12px; }}
+QLabel[role="empty-title"] {{ font-size: {base * 1.35:.1f}pt; font-weight: 600; }}
+QLabel[role="badge"] {{ background-color: {c('accent')}; color: {c('accent_text')}; border-radius: 9px; padding: 1px 10px;
+                       font-weight: 600; }}
+QLabel[role="hint"] {{ color: {c('text_muted')}; font-style: italic; }}
+QLabel[role="step"] {{ color: {c('text_muted')}; padding: 1px 0px; }}
+QLabel[role="step"][done="true"] {{ color: {c('success')}; }}
+QLabel[role="step"][current="true"] {{ color: {c('text')}; font-weight: 600; }}
+QLabel[role="kbd"] {{ border: 1px solid {c('border_strong')}; border-radius: 4px; padding: 1px 6px;
+                     background: {c('panel_alt_bg')}; font-family: monospace; }}
+QProgressBar[role="thin"] {{ min-height: 3px; max-height: 3px; border: none; border-radius: 0px; background: transparent; }}
+QProgressBar[role="thin"]::chunk {{ border-radius: 0px; }}
+QPushButton[role="primary-large"] {{ background-color: {c('accent')}; color: {c('accent_text')}; border-color: {c('accent')};
+                                    font-weight: 700; font-size: {base * 1.15:.1f}pt; padding: {pad + 2}px {pad + 14}px; }}
+QPushButton[role="primary-large"]:hover {{ background-color: {c('accent_hover')}; }}
+QPushButton[role="primary-large"]:disabled {{ background-color: {c('panel_alt_bg')}; color: {c('text_muted')};
+                                             border-color: {c('border')}; }}
+{icon_rules}
 """

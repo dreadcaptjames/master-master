@@ -39,7 +39,7 @@ class TransportBar(QWidget):
         self.master_btn = QPushButton("Master")
         for b in (self.orig_btn, self.master_btn):
             b.setCheckable(True)
-        self.orig_btn.setToolTip("Listen to the unprocessed mix (position is kept; 60 ms crossfade)")
+        self.orig_btn.setToolTip("Listen to the unprocessed mix (A toggles; position is kept; 60 ms crossfade)")
         self.master_btn.setToolTip("Listen to the selected master (position is kept; 60 ms crossfade)")
         grp = QButtonGroup(self)
         grp.setExclusive(True)
@@ -82,6 +82,10 @@ class TransportBar(QWidget):
         player.devices_changed.connect(self._on_devices)
         self._on_sources()
         self._on_devices()
+        from .theme_manager import theme_manager
+
+        theme_manager().changed.connect(self._refresh_icons)
+        self._refresh_icons()
 
     WIDE_THRESHOLD = 620
 
@@ -120,7 +124,18 @@ class TransportBar(QWidget):
         self.time_label.setText(f"{format_time(seconds, True)} / {format_time(self.player.engine.duration, True)}")
 
     def _on_state(self, playing: bool) -> None:
+        from .icons import icon
+
         self.play_btn.setText("Pause" if playing else "Play")
+        self.play_btn.setIcon(icon("pause" if playing else "play", "accent_text", 14, None))
+
+    def _refresh_icons(self) -> None:
+        from .icons import icon
+
+        self._on_state(self.player.engine.playing)
+        self.stop_btn.setIcon(icon("stop", "button_text", 14, None))
+        self.refresh_btn.setIcon(icon("refresh", "button_text", 16, None))
+        self.refresh_btn.setText("")
 
     def _on_sources(self) -> None:
         self._updating = True

@@ -10,7 +10,8 @@ from ..context import AppContext
 from ..dynamics_view import DynamicsView
 from ..tonal_view import TonalView
 from ..waveform import format_time
-from ..widgets import DataTable, group, hbox, label
+from ..icons import severity_icon
+from ..widgets import ContentOrEmpty, DataTable, EmptyState, group, hbox, label, signed
 
 
 class AnalysisPage(QWidget):
@@ -21,7 +22,13 @@ class AnalysisPage(QWidget):
         outer.setContentsMargins(12, 12, 12, 12)
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.setChildrenCollapsible(False)
-        outer.addWidget(self.splitter)
+        self.empty = EmptyState("No analysis yet",
+                                "Import a finished mix in the Mastering workspace. The complete recording is analysed: "
+                                "loudness over time, peaks, stereo image, spectral balance, transients and passages.",
+                                "Go to Mastering")
+        self.empty.action.clicked.connect(lambda: ctx.navigate.emit("Mastering"))
+        self.container = ContentOrEmpty(self.splitter, self.empty)
+        outer.addWidget(self.container)
 
         left = QWidget()
         ll = QVBoxLayout(left)
@@ -110,6 +117,7 @@ class AnalysisPage(QWidget):
             self.master_combo.setCurrentText(r.label)
         self.master_combo.blockSignals(False)
         a = s.analysis
+        self.container.set_empty(a is None)
         if a is None:
             self.table.set_rows([])
             self.passages.set_rows([])
@@ -122,15 +130,16 @@ class AnalysisPage(QWidget):
         after = r.analysis.summary() if r else {}
         rows = []
         for row in before_after_table(before, after):
-            rows.append([row["measurement"], row["unit"], row["original"], row["master"], row["change"]])
+            rows.append([row["measurement"], row["unit"], row["original"], row["master"],
+                         signed(row["change"]) if row["change"] is not None else "-"])
         self.table.set_rows(rows)
         comps = {c.index: c for c in (r.passage_comparison if r else [])}
         prow, tips = [], []
         for p in s.passages:
             c = comps.get(p.index)
             prow.append([p.index + 1, format_time(p.start, True), format_time(p.end, True), p.label(),
-                         c.loudness_change_lu if c else None, c.crest_change_db if c else None,
-                         c.transient_change_db if c else None, c.compressor_gr_mean_db if c else None,
+                         signed(c.loudness_change_lu) if c else "-", signed(c.crest_change_db) if c else "-",
+                         signed(c.transient_change_db) if c else "-", c.compressor_gr_mean_db if c else None,
                          c.limiter_gr_mean_db if c else None, "; ".join(c.flags) if c and c.flags else ("OK" if c else "")])
             tips.append(f"Loudness {p.loudness_lufs:.1f} LUFS, crest {p.crest_db:.1f} dB, "
                         f"{p.transient_density:.2f} transients/s, loudness spread {p.loudness_spread_lu:.1f} LU")

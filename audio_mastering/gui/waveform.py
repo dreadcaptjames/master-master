@@ -43,6 +43,7 @@ def format_time(seconds: float, precise: bool = False) -> str:
 
 class WaveformView(QWidget):
     seek_requested = Signal(float)
+    import_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -59,7 +60,7 @@ class WaveformView(QWidget):
         self._dragging = False
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click or drag to move the playback position.")
+        self.setToolTip("Click or drag to move the playback position. Left/Right arrows move 5 seconds.")
         theme_manager().changed.connect(self._invalidate)
 
     # ---------------------------------------------------------------- data
@@ -142,17 +143,24 @@ class WaveformView(QWidget):
                 t += step
         # channel lanes
         lane_h = r.height() / 2
+        if not self._peaks:
+            names_visible = False
+        else:
+            names_visible = True
         names = ["L", "R"]
         for ch in range(2):
             lane = QRectF(r.left(), r.top() + ch * lane_h, r.width(), lane_h)
             mid = lane.center().y()
+            if not names_visible:
+                continue
             p.setPen(QPen(tm.qcolor("waveform_grid"), 1))
             p.drawLine(QPointF(lane.left(), mid), QPointF(lane.right(), mid))
-            if self._overlay and self._overlay in self._peaks:
-                self._draw_channel(p, self._peaks[self._overlay], ch, lane, tm.qcolor("text_muted", 70), filled=False)
             if self._active in self._peaks:
                 color = tm.qcolor("waveform_left" if ch == 0 else "waveform_right")
                 self._draw_channel(p, self._peaks[self._active], ch, lane, color, filled=True)
+            if self._overlay and self._overlay in self._peaks:
+                # original drawn on top as an outline so level and dynamics changes stay visible
+                self._draw_channel(p, self._peaks[self._overlay], ch, lane, tm.qcolor("text", 120), filled=False)
             p.setPen(tm.qcolor("text_muted"))
             p.drawText(QPointF(lane.left() + 4, lane.top() + 14), names[ch])
         # track boundaries
@@ -169,9 +177,17 @@ class WaveformView(QWidget):
         p.setBrush(Qt.NoBrush)
         p.drawRect(r)
         if not self._peaks:
+            zone = r.adjusted(24, 18, -24, -18)
+            p.setPen(QPen(tm.qcolor("border_strong"), 1.5, Qt.DashLine))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(zone, 12, 12)
+            p.setPen(tm.qcolor("text"))
+            p.setFont(tm.font(1.35, bold=True))
+            p.drawText(zone.adjusted(0, 0, 0, -26), Qt.AlignCenter, "Drop a finished mix here")
             p.setPen(tm.qcolor("text_muted"))
-            p.setFont(tm.font(1.1))
-            p.drawText(r, Qt.AlignCenter, "Import a mix to display its waveform")
+            p.setFont(tm.font(1.0))
+            p.drawText(zone.adjusted(0, 30, 0, 0), Qt.AlignCenter,
+                       "or click to browse  ·  WAV, AIFF, FLAC (MP3/M4A with FFmpeg)  ·  the original is never modified")
         p.end()
         return pix
 
@@ -221,6 +237,9 @@ class WaveformView(QWidget):
 
     # ---------------------------------------------------------------- mouse
     def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and not self._peaks:
+            self.import_requested.emit()
+            return
         if event.button() == Qt.LeftButton and self.duration > 0:
             self._dragging = True
             self.position = self._x_to_time(event.position().x())
