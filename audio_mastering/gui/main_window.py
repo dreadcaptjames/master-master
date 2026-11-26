@@ -210,8 +210,11 @@ class MainWindow(QMainWindow):
         elif name == "master":
             rec = (s.recommendation or {}).get("recommended")
             n = len(s.results)
-            self.toast.show_message((f"{n} candidates ready. Recommended: {rec}. " if n > 1 else "Master ready. ")
-                                    + "Compare at matched loudness, then approve.", "ok", 7)
+            if n > 1:
+                text = f"{n} candidates ready. Recommended: {rec}. Compare at matched loudness, then approve one."
+            else:
+                text = "Master ready. Compare it with the original at matched loudness, then export."
+            self.toast.show_message(text, "ok", 7)
         elif name == "export":
             ok = getattr(result, "status", "") == "published"
             self.toast.show_message(f"Exported and verified {len(result.published)} file(s)." if ok else
@@ -247,9 +250,15 @@ class MainWindow(QMainWindow):
             self.setWindowTitle(f"{s.source.path.name} — {APP_NAME}")
         else:
             self.setWindowTitle(APP_NAME)
-        self.approval_pill.setText(f"Approved: {s.approved_label}" if s.approved_label else "Final master not approved")
+        if s.approved_label:
+            self.approval_pill.setText(f"Approved: {s.approved_label}")
+        elif s.single_master:
+            self.approval_pill.setText("Single master: ready to export")
+        else:
+            self.approval_pill.setText("Final master not approved")
         exported = any(e.get("status") == "published" for e in s.export_history)
-        done = [s.source is not None, bool(s.results), s.approved_label is not None, exported]
+        self.steps[2].setText("Listen" if s.single_master else "Listen & approve")
+        done = [s.source is not None, bool(s.results), s.export_label is not None, exported]
         current = done.index(False) if False in done else -1
         for i, (lab, ok) in enumerate(zip(self.steps, done)):
             text = lab.text().lstrip("✓○● ").strip()

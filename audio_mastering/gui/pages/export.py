@@ -78,7 +78,7 @@ class ExportPage(QWidget):
         self.ffmpeg_label = label("", "muted", wrap=True)
         self.ffmpeg_install = QPushButton("Install FFmpeg…")
         self.ffmpeg_recheck = QPushButton("Check Again")
-        self.export_btn = QPushButton("Export Approved Master")
+        self.export_btn = QPushButton("Export Master")
         self.export_btn.setProperty("role", "primary-large")
         self.export_btn.setMinimumHeight(42)
         self.cancel_btn = QPushButton("Cancel")
@@ -169,9 +169,10 @@ class ExportPage(QWidget):
 
     def _request(self) -> ExportRequest | None:
         s = self.ctx.session
-        if s.source is None or s.approved_label is None:
+        label = s.export_label
+        if s.source is None or label is None:
             return None
-        r = s.results[s.approved_label]
+        r = s.results[label]
         return ExportRequest(audio=r.audio, sample_rate=r.sample_rate, base_name=s.source.name,
                              destination=Path(self.dest_edit.text() or "."), formats=self.selected_formats(),
                              output_sample_rate=int(self.rate_combo.currentData() or 0) or None)
@@ -188,10 +189,15 @@ class ExportPage(QWidget):
         busy = self.ctx.runner.busy
         if s.approved_label:
             self.approval.setText(f"Approved master: <b>{s.approved_label}</b>. Exports use this master only.")
+        elif s.single_master:
+            self.approval.setText("Single master ready to export. No selection or approval step is needed; "
+                                  "a final listening check is still recommended.")
         elif s.results:
-            self.approval.setText("No master approved yet. Listen and approve a master in the Candidate Comparison workspace.")
+            self.approval.setText("Several candidates were rendered. Listen and approve one in the Candidate "
+                                  "Comparison workspace to choose what is exported.")
         else:
-            self.approval.setText("Master a recording, listen, and approve the final master before exporting.")
+            self.approval.setText("Master a recording first. With a single master you can export directly; "
+                                  "with three candidates you approve one first.")
         self.names_list.clear()
         req = self._request()
         if req is not None and req.formats:
@@ -215,7 +221,8 @@ class ExportPage(QWidget):
         self.ffmpeg_install.setEnabled(not busy)
         reason = ""
         if req is None:
-            reason = "Approve a master in Candidate Comparison to enable export."
+            reason = ("Master a recording to enable export." if not s.results else
+                      "Approve one of the candidates in Candidate Comparison to enable export.")
         elif not self.selected_formats():
             reason = "Select at least one output format."
         elif not self.dest_edit.text():

@@ -31,7 +31,8 @@ your final listening approval.
    change and stereo data.
 6. **Candidate Comparison**: Dynamic / Balanced / Dense candidates with measurements, transparent
    technical scores, revision history, a recommendation, synchronised A/B listening (60 ms crossfade,
-   optional attenuation-only loudness matching) and explicit **Approve as Final Master**.
+   optional attenuation-only loudness matching) and explicit **Approve as Final Master**. Approval is only
+   needed to choose between candidates: when a single master is rendered it can be exported directly.
 7. **Export**: choose formats (WAV 16-bit with TPDF dither, 24-bit, 32-bit float; MP3 320 kbps; M4A AAC
    256 kbps), sample rate (source rate kept unless you choose otherwise) and destination. Files are
    rendered in a private staging area, re-opened and verified, then published. The destination receives

@@ -186,8 +186,9 @@ class CandidatesPage(QWidget):
         self.approve_btn.setToolTip("Explicit listening approval. Export uses only the approved master.")
         self.revoke_btn = QPushButton("Revoke Approval")
         self.approval_label = label("No master approved.", "pill")
-        outer.addWidget(group("A/B Listening and Approval", self.transport,
-                              hbox(self.listened, None, self.approval_label, self.revoke_btn, self.approve_btn)))
+        self.listen_group = group("A/B Listening and Approval", self.transport,
+                              hbox(self.listened, None, self.approval_label, self.revoke_btn, self.approve_btn))
+        outer.addWidget(self.listen_group)
         self.listened.toggled.connect(self._update_buttons)
         self.approve_btn.clicked.connect(self._approve)
         self.revoke_btn.clicked.connect(self._revoke)
@@ -207,6 +208,10 @@ class CandidatesPage(QWidget):
 
     def _update_buttons(self) -> None:
         s = self.ctx.session
+        needs = s.requires_approval
+        for w in (self.listened, self.approve_btn, self.revoke_btn):
+            w.setVisible(needs)
+        self.listen_group.setTitle("A/B Listening and Approval" if needs or not s.results else "A/B Listening")
         has = s.selected_result() is not None
         self.approve_btn.setEnabled(has and self.listened.isChecked() and s.approved_label != s.selected_label)
         self.revoke_btn.setEnabled(s.approved_label is not None)
@@ -251,6 +256,8 @@ class CandidatesPage(QWidget):
         self.revisions.set_rows(rev_rows, tips)
         if s.approved_label:
             self.approval_label.setText(f"✓ Approved: {s.approved_label}")
+        elif s.single_master:
+            self.approval_label.setText("Single master: no approval needed, ready to export")
         else:
             self.approval_label.setText("Not approved yet")
         self.approve_btn.setToolTip("Tick the listening confirmation first." if not self.listened.isChecked()

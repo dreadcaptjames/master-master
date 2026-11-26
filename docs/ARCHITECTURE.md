@@ -45,7 +45,8 @@ tests/  pytest suite (+ regression baseline)
    produced.
 5. `adaptive.master_adaptive` diagnoses problems and tries bounded revisions;
    `candidates` scores and recommends.
-6. The user listens (A/B, loudness-matched) and approves a master explicitly.
+6. The user listens (A/B, loudness-matched). With three candidates, one is approved explicitly; a single
+   master is exportable without an approval step (`session.export_label`).
 7. `export.export_master` stages, verifies (`quality_control`) and publishes atomically, with backup
    and rollback.
 

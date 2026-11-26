@@ -94,7 +94,7 @@ def test_columns_visible_at_common_resolutions(qapp, width, height):
     w.close()
 
 
-def test_full_workflow_import_master_approve_export(window, qapp, wav_file, tmp_path):
+def test_full_workflow_single_master_export_without_approval(window, qapp, wav_file, tmp_path):
     w, ctx = window
     page = w.pages["Mastering"]
     assert page.import_source(str(wav_file))
@@ -111,11 +111,10 @@ def test_full_workflow_import_master_approve_export(window, qapp, wav_file, tmp_
     assert list(ctx.session.results) == ["Master"]
     assert page.chain.stages
     cands = w.pages["Candidate Comparison"]
-    assert not cands.approve_btn.isEnabled()          # listening confirmation required
-    cands.listened.setChecked(True)
-    assert cands.approve_btn.isEnabled()
-    cands.approve_btn.click()
-    assert ctx.session.approved_label == "Master"
+    assert cands.approve_btn.isHidden() and cands.listened.isHidden()   # single master: no approval step
+    assert "no approval needed" in cands.approval_label.text()
+    assert ctx.session.approved_label is None and ctx.session.export_label == "Master"
+    assert w.steps[2].property("done") == "true"
     exp = w.pages["Export"]
     dest = tmp_path / "Masters"
     dest.mkdir()
@@ -175,7 +174,7 @@ def test_empty_states_and_guidance(window, qapp):
     assert "Import a mix" in page.mode_label.text()
     exp = w.pages["Export"]
     assert not exp.export_btn.isEnabled()
-    assert "Approve" in exp.export_btn.toolTip()
+    assert "Master a recording" in exp.export_btn.toolTip()
     w.pages["Analysis"].empty.action.click()
     qapp.processEvents()
     assert w.stack.currentWidget() is page
@@ -227,3 +226,26 @@ def test_readable_labels():
     assert humanize_key("gain_reduction_peak_db") == "Gain reduction peak (dB)"
     assert signed(1.5) == "+1.50" and signed(-0.25) == "-0.25" and signed(None) == "-"
     assert any(k == "Space" for k, _ in SHORTCUTS)
+
+
+def test_candidates_need_listening_approval_in_gui(window, qapp, wav_file):
+    w, ctx = window
+    page = w.pages["Mastering"]
+    page.import_source(str(wav_file))
+    ctx.runner.wait(120000)
+    page.opt_candidates.setChecked(True)
+    page.opt_adaptive.setChecked(False)
+    page.start_mastering()
+    ctx.runner.wait(300000)
+    qapp.processEvents()
+    assert len(ctx.session.results) == 3
+    cands = w.pages["Candidate Comparison"]
+    exp = w.pages["Export"]
+    assert not cands.approve_btn.isHidden()
+    assert not exp.export_btn.isEnabled() and "Approve one of the candidates" in exp.export_btn.toolTip()
+    assert not cands.approve_btn.isEnabled()          # listening confirmation required
+    cands.listened.setChecked(True)
+    assert cands.approve_btn.isEnabled()
+    cands.approve_btn.click()
+    qapp.processEvents()
+    assert ctx.session.export_label == ctx.session.selected_label

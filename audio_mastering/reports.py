@@ -43,7 +43,12 @@ def build_report(session) -> dict:
         "listening_approval": {
             "approved_master": approved,
             "approved": approved is not None,
-            "note": "Approval is the user's subjective listening decision, recorded separately from technical checks.",
+            "required": session.requires_approval,
+            "export_master": session.export_label,
+            "note": ("Approval is the user's subjective listening decision, recorded separately from technical checks."
+                     if session.requires_approval else
+                     "A single master was rendered, so no selection or approval step was required. "
+                     "A final listening check is still recommended before release."),
         },
         "render_history": session.render_history,
         "exports": session.export_history,
@@ -143,7 +148,13 @@ def write_html(report: dict, path: Path, session=None) -> Path:
     if report.get("reference"):
         parts.append("<h2>Reference</h2>" + _table([report["reference"]], [("File", "name"), ("Duration (s)", "duration_seconds")]))
     appr = report["listening_approval"]
-    parts.append(f"<h2>Listening approval</h2><p>{'Approved: ' + html.escape(str(appr['approved_master'])) if appr['approved'] else 'Not approved yet.'} "
+    if appr["approved"]:
+        status_text = "Approved: " + html.escape(str(appr["approved_master"]))
+    elif not appr.get("required", True):
+        status_text = "Single master: no approval required."
+    else:
+        status_text = "Not approved yet."
+    parts.append(f"<h2>Listening approval</h2><p>{status_text} "
                  f"<span class='muted'>{html.escape(appr['note'])}</span></p>")
     fm = report.get("final_master")
     if fm:

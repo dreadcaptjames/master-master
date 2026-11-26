@@ -180,19 +180,40 @@ class MasteringSession:
     def revoke_approval(self) -> None:
         self.approved_label = None
 
+    @property
+    def single_master(self) -> bool:
+        """True when the last render produced one master (candidate generation off)."""
+        return len(self.results) == 1 and not (self.last_settings and self.last_settings.generate_candidates)
+
+    @property
+    def requires_approval(self) -> bool:
+        """Explicit approval is only needed to choose between several candidates."""
+        return bool(self.results) and not self.single_master
+
+    @property
+    def export_label(self) -> Optional[str]:
+        """The master that export will use, or None if export is not yet allowed."""
+        if self.approved_label in self.results:
+            return self.approved_label
+        if self.single_master:
+            return next(iter(self.results))
+        return None
+
     # ------------------------------------------------------------- export
     def export(self, destination: str | Path, formats: list[str], output_sample_rate: Optional[int] = None,
                dither: bool = True, overwrite: str = "suffix", progress: Optional[Progress] = None) -> ExportOutcome:
-        if self.approved_label is None or self.approved_label not in self.results:
-            raise RuntimeError("Approve the final master after listening before exporting.")
-        result = self.results[self.approved_label]
+        label = self.export_label
+        if label is None:
+            raise RuntimeError("Several candidates were rendered: approve the final master after listening "
+                               "before exporting.")
+        result = self.results[label]
         status = ffmpeg_manager.status()
         request = ExportRequest(audio=result.audio, sample_rate=result.sample_rate, base_name=self.source.name,
                                 destination=Path(destination), formats=list(formats),
                                 output_sample_rate=output_sample_rate, dither=dither, overwrite=overwrite,
                                 ceiling_dbtp=result.settings.true_peak_ceiling, ffmpeg=status.path)
         outcome = export_master(request, self.session_dir, progress)
-        self.export_history.append(outcome.to_dict() | {"master": self.approved_label, "formats": list(formats),
+        self.export_history.append(outcome.to_dict() | {"master": label, "formats": list(formats),
                                                         "destination": str(destination)})
         exp_stage = result.stage("export")
         if exp_stage is not None:

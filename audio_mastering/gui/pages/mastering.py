@@ -431,7 +431,9 @@ class MasteringPage(QWidget):
                 self.waveform.set_source(label_, r.audio, r.sample_rate)
             self.ctx.refresh_player_sources()
             self.ctx.player.select_source(s.selected_label)
-            self.status_label.setText("Mastering complete. Compare candidates, then approve the final master.")
+            self.status_label.setText("Mastering complete. Compare the candidates, then approve the final master."
+                                      if len(s.results) > 1 else
+                                      "Mastering complete. Listen against the original, then export.")
             self.ctx.results_changed.emit()
             self.ctx.approval_changed.emit()
         self.progress.setValue(1000)

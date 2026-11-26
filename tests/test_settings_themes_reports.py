@@ -82,17 +82,37 @@ def test_reports_written_to_workspace_only(tmp_path, wav_file):
     assert "Technical validation confirms measurable properties only" in html
 
 
-def test_export_requires_listening_approval(tmp_path, wav_file):
+def test_single_master_exports_without_approval(tmp_path, wav_file):
     from audio_mastering.session import MasteringSession
 
     s = MasteringSession(workspace=tmp_path / "ws")
     s.load_source(wav_file)
+    assert s.export_label is None
     s.run_mastering(MasteringSettings(generate_candidates=False, adaptive_revisions=False))
-    with pytest.raises(RuntimeError, match="Approve"):
+    assert s.single_master and not s.requires_approval
+    assert s.approved_label is None and s.export_label == "Master"
+    dest = tmp_path / "out"
+    dest.mkdir()
+    out = s.export(dest, ["wav24"])
+    assert out.status == "published"
+    report = json.loads(s.last_report[0].read_text(encoding="utf-8"))
+    assert report["listening_approval"]["required"] is False
+    assert report["listening_approval"]["export_master"] == "Master"
+
+
+def test_candidates_require_approval_before_export(tmp_path, wav_file):
+    from audio_mastering.session import MasteringSession
+
+    s = MasteringSession(workspace=tmp_path / "ws")
+    s.load_source(wav_file)
+    s.run_mastering(MasteringSettings(generate_candidates=True, adaptive_revisions=False))
+    assert len(s.results) == 3 and s.requires_approval and s.export_label is None
+    with pytest.raises(RuntimeError, match="approve"):
         s.export(tmp_path, ["wav24"])
-    s.approve()
-    s.select(s.selected_label)
-    assert s.approved_label
+    label = s.approve("B: Balanced")
+    assert s.export_label == label
+    s.select("C: Dense")                       # changing the selection withdraws the approval
+    assert s.approved_label is None and s.export_label is None
 
 
 def test_failed_render_keeps_previous_results(tmp_path, wav_file, monkeypatch):
