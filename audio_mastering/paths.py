@@ -29,7 +29,7 @@ def config_dir() -> Path:
     elif sys.platform == "darwin":
         path = Path.home() / "Library" / "Application Support" / ORG_NAME
     else:
-        path = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP_ID
+        path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / APP_ID
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -44,7 +44,7 @@ def data_dir() -> Path:
     elif sys.platform == "darwin":
         path = Path.home() / "Library" / "Application Support" / ORG_NAME / "Data"
     else:
-        path = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / APP_ID
+        path = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / APP_ID
     path.mkdir(parents=True, exist_ok=True)
     return path
 

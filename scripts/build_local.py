@@ -316,6 +316,8 @@ def make_archive(dist: Path, out_dir: Path, tag: str, version: str, log: Logger)
     if tag.startswith("linux"):
         with tarfile.open(target, "w:gz") as tar:
             tar.add(dist / APP_NAME, arcname=f"{APP_NAME}-{version}/{APP_NAME}")
+            tar.add(ROOT / "packaging" / "linux" / "install.sh", arcname=f"{APP_NAME}-{version}/install.sh")
+            tar.add(ROOT / "packaging" / "linux" / "uninstall.sh", arcname=f"{APP_NAME}-{version}/uninstall.sh")
             tar.add(ROOT / "packaging" / "install-desktop-entry.sh", arcname=f"{APP_NAME}-{version}/install-desktop-entry.sh")
             tar.add(ROOT / "assets" / "icons" / "app_256.png", arcname=f"{APP_NAME}-{version}/audio-mastering.png")
             tar.add(ROOT / "README.md", arcname=f"{APP_NAME}-{version}/README.md")
@@ -328,6 +330,58 @@ def make_archive(dist: Path, out_dir: Path, tag: str, version: str, log: Logger)
     else:
         _zip_dir(dist / APP_NAME, target, APP_NAME)
     log(f"Archive: {target}")
+    return target
+
+
+def installer_name(tag: str, version: str) -> str | None:
+    if tag.startswith("windows"):
+        return f"{APP_NAME}-{version}-{tag}-setup.exe"
+    if tag.startswith("macos"):
+        return f"{APP_NAME}-{version}-{tag}.dmg"
+    return None   # Linux: the .tar.gz contains install.sh
+
+
+def find_iscc() -> str | None:
+    found = shutil.which("ISCC") or shutil.which("iscc")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""),
+                 os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")):
+        candidate = Path(base) / "Inno Setup 6" / "ISCC.exe"
+        if base and candidate.exists():
+            return str(candidate)
+    return None
+
+
+def make_installer(dist: Path, out_dir: Path, tag: str, version: str, log: Logger) -> Path | None:
+    """Windows Setup.exe (Inno Setup) or macOS .dmg. Returns None when not applicable or tooling is missing."""
+    name = installer_name(tag, version)
+    if name is None:
+        return None
+    target = out_dir / name
+    target.unlink(missing_ok=True)
+    if tag.startswith("windows"):
+        iscc = find_iscc()
+        if iscc is None:
+            log("Installer skipped: Inno Setup 6 (ISCC.exe) not found. Install it from https://jrsoftware.org "
+                "to also produce a Setup.exe; the portable .zip was created.")
+            return None
+        run([iscc, f"/DAppVersion={version}", f"/DSourceDir={dist / APP_NAME}", f"/DOutputDir={out_dir}",
+             f"/DOutputName={target.stem}", str(ROOT / "packaging" / "windows" / "installer.iss")], log, "installer",
+            hint="See the Inno Setup output in the build log.")
+    else:
+        if not shutil.which("hdiutil"):
+            log("Installer skipped: hdiutil not available.")
+            return None
+        stage = ROOT / "build" / "dmg"
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True)
+        run(["ditto", str(dist / f"{APP_NAME}.app"), str(stage / f"{APP_NAME}.app")], log, "installer")
+        (stage / "Applications").symlink_to("/Applications")
+        run(["hdiutil", "create", "-volname", "Audio Mastering", "-srcfolder", str(stage), "-ov", "-format", "UDZO",
+             str(target)], log, "installer")
+        shutil.rmtree(stage, ignore_errors=True)
+    log(f"Installer: {target}")
     return target
 
 
@@ -357,7 +411,8 @@ def plan(args) -> list[str]:
              "Install requirements-build.txt",
              "Run tests (pytest, junit summary)" if not args.skip_tests else "Skip tests (will be reported)",
              "PyInstaller packaging/audio_mastering.spec", "Packaged startup smoke test",
-             f"Archive dist-release/{archive_name(tag, read_version())} + .sha256"]
+             f"Archive dist-release/{archive_name(tag, read_version())} + .sha256",
+             f"Installer: {installer_name(tag, read_version()) or 'none (Linux archive includes install.sh)'}"]
     return steps
 
 
@@ -369,6 +424,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-uv", action="store_true", help="do not use uv even if installed")
     parser.add_argument("--dry-run", action="store_true", help="print the plan and exit")
     parser.add_argument("--fresh", action="store_true", help="recreate the build environment")
+    parser.add_argument("--no-installer", action="store_true", help="skip the Setup.exe / .dmg step")
     args = parser.parse_args(argv)
 
     if args.dry_run:
@@ -403,6 +459,9 @@ def main(argv: list[str] | None = None) -> int:
             status["smoke test"] = smoke_test(exe, log)
         archive = make_archive(ROOT / "dist", ROOT / "dist-release", tag, version, log)
         checksum = write_checksum(archive)
+        installer = None if args.no_installer else make_installer(ROOT / "dist", ROOT / "dist-release", tag, version, log)
+        if installer is not None:
+            log(f"Installer checksum: {write_checksum(installer).read_text(encoding='utf-8').strip()}")
         log("")
         log("== BUILD SUCCEEDED ==")
         log(f"Archive:   {archive}")

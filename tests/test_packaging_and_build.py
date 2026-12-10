@@ -166,3 +166,34 @@ def test_full_pyinstaller_build_and_smoke_test():
                           capture_output=True, text=True, encoding="utf-8", timeout=3600)
     assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
     assert "Smoke test: passed" in proc.stdout
+
+
+def test_installer_definitions():
+    assert build_local.installer_name("windows-x64", "1.0.0") == "AudioMastering-1.0.0-windows-x64-setup.exe"
+    assert build_local.installer_name("macos-arm64", "1.0.0") == "AudioMastering-1.0.0-macos-arm64.dmg"
+    assert build_local.installer_name("linux-x64", "1.0.0") is None
+    iss = (ROOT / "packaging" / "windows" / "installer.iss").read_text(encoding="utf-8")
+    assert "PrivilegesRequired=lowest" in iss and "app.ico" in iss and "{uninstallexe}" in iss
+    wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    for runner in ("windows-2022", "macos-15", "macos-15-intel", "ubuntu-22.04"):
+        assert runner in wf
+    assert "scripts/build_local.py" in wf and (ROOT / "docs" / "RELEASE_NOTES.md").exists()
+
+
+@pytest.mark.posix_only
+def test_linux_install_scripts():
+    for name in ("install.sh", "uninstall.sh"):
+        script = ROOT / "packaging" / "linux" / name
+        assert subprocess.run(["bash", "-n", str(script)]).returncode == 0
+        assert os.access(script, os.X_OK)
+
+
+@pytest.mark.linux_only
+def test_desktop_entry_ignores_empty_xdg_data_home(tmp_path, monkeypatch):
+    from audio_mastering import desktop
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", "")
+    monkeypatch.setattr(desktop.Path, "home", classmethod(lambda cls: tmp_path))
+    files = desktop.install_linux_desktop_entry('"/opt/app"')
+    assert all(f.is_absolute() and str(f).startswith(str(tmp_path)) for f in files)

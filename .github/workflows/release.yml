@@ -1,0 +1,120 @@
+# Builds the application natively on each platform and publishes a GitHub Release.
+# Triggered by pushing a version tag (e.g. v1.0.0) or manually. Each job runs the same local build script
+# (scripts/build_local.py) a user can run on their own machine: tests, PyInstaller, packaged smoke test,
+# archive, installer and SHA-256 checksums.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows x64, os: windows-2022 }
+          - { name: macOS Apple Silicon, os: macos-15 }
+          - { name: macOS Intel, os: macos-15-intel }
+          - { name: Linux x64, os: ubuntu-22.04 }
+    env:
+      CI: "1"
+      PYTHONUTF8: "1"
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Qt runtime libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 \
+            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libasound2 ffmpeg
+
+      - name: Install Inno Setup (Windows, if missing)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build, test and package
+        run: python scripts/build_local.py --no-uv
+
+      - name: Report failure details
+        if: failure()
+        shell: python
+        run: |
+          import glob, os
+          logs = sorted(glob.glob("build/logs/build-*.log"), key=os.path.getmtime)
+          if logs:
+              lines = open(logs[-1], encoding="utf-8", errors="replace").read().splitlines()
+              failed = [l for l in lines if l.startswith(("FAILED", "ERROR", "E  "))][:30]
+              tail = "%0A".join((failed + ["..."] + lines[-40:])).replace("::", ": :")
+              print(f"::error title=Build failed on ${{ matrix.name }}::{tail}")
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.os }}
+          path: build/logs/
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.os }}
+          path: |
+            dist-release/*.zip
+            dist-release/*.tar.gz
+            dist-release/*.exe
+            dist-release/*.dmg
+            dist-release/*.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-22.04
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Source archive
+        run: python scripts/build_release.py --out dist-release
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist-release
+          merge-multiple: true
+
+      - name: Combined checksum list
+        run: |
+          cd dist-release
+          cat *.sha256 | sort -k2 > SHA256SUMS.txt
+          ls -la
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Audio Mastering ${{ github.ref_name }}
+          body_path: docs/RELEASE_NOTES.md
+          files: |
+            dist-release/*.exe
+            dist-release/*.dmg
+            dist-release/*.zip
+            dist-release/*.tar.gz
+            dist-release/SHA256SUMS.txt

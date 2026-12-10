@@ -55,7 +55,11 @@ def desktop_entry(exec_command: str, icon: str) -> str:
 def install_linux_desktop_entry(exec_command: str | None = None, home: Path | None = None) -> list[Path]:
     """Install a per-user launcher and icon (no root required)."""
     home = home or Path.home()
-    data = Path(os.environ.get("XDG_DATA_HOME", home / ".local" / "share")) if home == Path.home() else home / ".local" / "share"
+    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
+    if home == Path.home() and xdg and os.path.isabs(xdg):
+        data = Path(xdg)
+    else:
+        data = home / ".local" / "share"
     apps = data / "applications"
     icons = data / "icons" / "hicolor" / "256x256" / "apps"
     apps.mkdir(parents=True, exist_ok=True)

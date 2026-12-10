@@ -63,6 +63,25 @@ xcrun stapler staple dist/AudioMastering.app
 This requires an Apple Developer account. On Windows, sign the executable with `signtool` and an
 Authenticode certificate to avoid SmartScreen warnings.
 
+## Installers
+
+After packaging, the build also creates an installer where the platform's tooling is present:
+
+* **Windows:** `…-windows-x64-setup.exe` built with Inno Setup 6 (`packaging/windows/installer.iss`).
+  Install Inno Setup from jrsoftware.org; without it only the portable .zip is produced.
+* **macOS:** `…-macos-<arch>.dmg` with the app and an *Applications* shortcut (`hdiutil`, built in).
+* **Linux:** the `.tar.gz` contains `install.sh` / `uninstall.sh` for a per-user installation.
+
+Use `--no-installer` to skip this step.
+
+## Publishing a release
+
+`.github/workflows/release.yml` runs `scripts/build_local.py` on Windows, macOS (Apple Silicon and Intel)
+and Linux runners when a tag such as `v1.0.0` is pushed, then publishes a GitHub Release with all
+installers, portable archives, the source archive and `SHA256SUMS.txt`. The release text comes from
+`docs/RELEASE_NOTES.md`. Bump `__version__` in `audio_mastering/__init__.py` (and `pyproject.toml`)
+before tagging a new version.
+
 ## Source archive
 
 `python scripts/build_release.py` writes `AudioMastering-<version>-source.zip` and `.tar.gz` with
